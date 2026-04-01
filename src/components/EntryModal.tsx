@@ -1,245 +1,110 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { X, Save, RefreshCw, Star } from 'lucide-react';
+import { useState, useCallback, type FormEvent } from 'react';
+import { motion } from 'motion/react';
 import { useVault } from '../VaultContext';
-import { PasswordEntry, EntryType } from '../types';
-import { cn } from '../lib/utils';
+import type { PasswordEntry } from '../types';
+import { useEntryFormState } from '../hooks/useEntryFormState';
+import { EntryModalHeader } from './entry/EntryModalHeader';
+import { EntryModalBody } from './entry/EntryModalBody';
+import { EntryModalFooter } from './entry/EntryModalFooter';
 
-interface EntryModalProps {
+export type EntryModalProps = {
   isOpen: boolean;
   onClose: () => void;
   editingEntry?: PasswordEntry | null;
-}
+};
 
-export const EntryModal: React.FC<EntryModalProps> = ({ isOpen, onClose, editingEntry }) => {
-  const { addEntry, updateEntry } = useVault();
-  const [title, setTitle] = useState('');
-  const [type, setType] = useState<EntryType>('login');
-  const [username, setUsername] = useState('');
-  const [url, setUrl] = useState('');
-  const [password, setPassword] = useState('');
-  const [notes, setNotes] = useState('');
-  const [isFavorite, setIsFavorite] = useState(false);
-  const [masterPassword, setMasterPassword] = useState('');
+export function EntryModal({ isOpen, onClose, editingEntry }: EntryModalProps) {
+  const { addEntry, updateEntry, verifyMasterPassword } = useVault();
+  const { state, setField, generatePassword, clearMasterPassword } = useEntryFormState(
+    isOpen,
+    editingEntry,
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (editingEntry) {
-      setTitle(editingEntry.title);
-      setType(editingEntry.type);
-      setUsername(editingEntry.username);
-      setUrl(editingEntry.url);
-      setNotes(editingEntry.notes);
-      setIsFavorite(!!editingEntry.isFavorite);
-      setPassword(''); // Don't pre-fill password for security
-    } else {
-      setTitle('');
-      setType('login');
-      setUsername('');
-      setUrl('');
-      setPassword('');
-      setNotes('');
-      setIsFavorite(false);
-    }
-    setMasterPassword('');
-    setError('');
-  }, [editingEntry, isOpen]);
-
-  const generatePassword = () => {
-    const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()_+";
-    let pass = "";
-    for (let i = 0; i < 16; i++) {
-      pass += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    setPassword(pass);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!masterPassword) {
-      setError('Master password is required to encrypt data');
-      return;
-    }
-    
-    setIsLoading(true);
-    setError('');
-
-    try {
-      const data = { title, type, username, url, password, notes, isFavorite };
-      if (editingEntry) {
-        // If password is empty, we don't update the encrypted password
-        const updates = { ...data };
-        if (!password) delete (updates as any).password;
-        await updateEntry(editingEntry.id, updates, masterPassword);
-      } else {
-        await addEntry(data, masterPassword);
+  const handleSubmit = useCallback(
+    async (e: FormEvent) => {
+      e.preventDefault();
+      const master = state.masterPassword.trim();
+      if (!master) {
+        setError('Master password is required to encrypt data');
+        return;
       }
-      onClose();
-    } catch (err) {
-      setError('Incorrect master password or encryption failed');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+
+      setIsLoading(true);
+      setError('');
+
+      try {
+        const valid = await verifyMasterPassword(master);
+        if (!valid) {
+          setError('Incorrect master password');
+          clearMasterPassword();
+          return;
+        }
+
+        const data = {
+          title: state.title,
+          type: state.type,
+          username: state.username,
+          url: state.url,
+          password: state.password,
+          notes: state.notes,
+          isFavorite: state.isFavorite,
+        };
+
+        if (editingEntry) {
+          const updates = { ...data };
+          if (!state.password) delete (updates as { password?: string }).password;
+          await updateEntry(editingEntry.id, updates, master);
+        } else {
+          await addEntry(data, master);
+        }
+        onClose();
+      } catch {
+        setError('Could not save entry. Please try again.');
+        clearMasterPassword();
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [state, editingEntry, addEntry, updateEntry, verifyMasterPassword, onClose, clearMasterPassword],
+  );
 
   if (!isOpen) return null;
 
+  const isEditing = !!editingEntry;
+
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-[3px]"
+      style={{ background: 'var(--lv-overlay)' }}
+    >
       <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
+        initial={{ opacity: 0, scale: 0.96, y: 16 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="bg-white w-full max-w-2xl rounded-apple-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        exit={{ opacity: 0, scale: 0.96, y: 16 }}
+        transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+        className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-[1.75rem] border border-[var(--lv-border)] bg-[var(--lv-surface-strong)] shadow-[var(--lv-shadow)]"
       >
-        <div className="px-8 py-6 border-b border-apple-gray-100 flex items-center justify-between bg-apple-gray-50/50">
-          <h2 className="text-xl font-semibold tracking-tight">
-            {editingEntry ? 'Edit Entry' : 'New Entry'}
-          </h2>
-          <button 
-            onClick={onClose}
-            className="p-2 hover:bg-apple-gray-100 rounded-full transition-colors text-gray-400 hover:text-gray-600"
-          >
-            <X size={20} />
-          </button>
-        </div>
+        <EntryModalHeader isEditing={isEditing} onClose={onClose} />
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-8 space-y-6">
-          <div className="grid grid-cols-2 gap-6">
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Title</label>
-              <input 
-                required
-                type="text"
-                value={title}
-                onChange={e => setTitle(e.target.value)}
-                placeholder="e.g. Gmail, AWS Root"
-                className="w-full px-4 py-3 bg-apple-gray-50 border border-apple-gray-100 rounded-apple focus:ring-2 focus:ring-apple-blue/20 focus:border-apple-blue transition-all"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Type</label>
-              <select 
-                value={type}
-                onChange={e => setType(e.target.value as EntryType)}
-                className="w-full px-4 py-3 bg-apple-gray-50 border border-apple-gray-100 rounded-apple focus:ring-2 focus:ring-apple-blue/20 focus:border-apple-blue transition-all"
-              >
-                <option value="login">Login / Email</option>
-                <option value="server">Server / VPS</option>
-                <option value="database">Database</option>
-                <option value="note">Secure Note</option>
-                <option value="other">Other</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-6">
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Username / Email</label>
-              <input 
-                type="text"
-                value={username}
-                onChange={e => setUsername(e.target.value)}
-                placeholder="username@example.com"
-                className="w-full px-4 py-3 bg-apple-gray-50 border border-apple-gray-100 rounded-apple focus:ring-2 focus:ring-apple-blue/20 focus:border-apple-blue transition-all"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider">URL / IP</label>
-              <input 
-                type="text"
-                value={url}
-                onChange={e => setUrl(e.target.value)}
-                placeholder="https://example.com"
-                className="w-full px-4 py-3 bg-apple-gray-50 border border-apple-gray-100 rounded-apple focus:ring-2 focus:ring-apple-blue/20 focus:border-apple-blue transition-all"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Password</label>
-            <div className="flex gap-2">
-              <input 
-                type="text"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder={editingEntry ? "Leave blank to keep current" : "Enter password"}
-                className="flex-1 px-4 py-3 bg-apple-gray-50 border border-apple-gray-100 rounded-apple focus:ring-2 focus:ring-apple-blue/20 focus:border-apple-blue transition-all font-mono"
-              />
-              <button 
-                type="button"
-                onClick={generatePassword}
-                className="px-4 bg-white border border-apple-gray-200 rounded-apple hover:bg-apple-gray-50 transition-all text-apple-blue flex items-center gap-2 text-sm font-medium"
-              >
-                <RefreshCw size={16} />
-                Generate
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Notes</label>
-            <textarea 
-              rows={4}
-              value={notes}
-              onChange={e => setNotes(e.target.value)}
-              placeholder="Additional details..."
-              className="w-full px-4 py-3 bg-apple-gray-50 border border-apple-gray-100 rounded-apple focus:ring-2 focus:ring-apple-blue/20 focus:border-apple-blue transition-all resize-none"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 py-2">
-            <button
-              type="button"
-              onClick={() => setIsFavorite(!isFavorite)}
-              className={cn(
-                "flex items-center gap-2 px-4 py-2 rounded-full border transition-all text-sm font-medium",
-                isFavorite 
-                  ? "bg-yellow-50 border-yellow-200 text-yellow-600" 
-                  : "bg-white border-apple-gray-200 text-gray-500 hover:border-apple-gray-300"
-              )}
-            >
-              <Star size={16} className={isFavorite ? "fill-yellow-500" : ""} />
-              {isFavorite ? 'Favorite' : 'Add to Favorites'}
-            </button>
-          </div>
-
-          <div className="pt-6 border-t border-apple-gray-100 space-y-4">
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-red-400 uppercase tracking-wider">Verify Master Password</label>
-              <input 
-                required
-                type="password"
-                value={masterPassword}
-                onChange={e => setMasterPassword(e.target.value)}
-                placeholder="Enter master password to save"
-                className="w-full px-4 py-3 bg-red-50/30 border border-red-100 rounded-apple focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition-all"
-              />
-            </div>
-            
-            {error && <p className="text-red-500 text-sm font-medium">{error}</p>}
-
-            <div className="flex gap-3">
-              <button 
-                type="button"
-                onClick={onClose}
-                className="flex-1 py-4 bg-apple-gray-100 text-gray-600 rounded-apple font-medium hover:bg-apple-gray-200 transition-all"
-              >
-                Cancel
-              </button>
-              <button 
-                type="submit"
-                disabled={isLoading}
-                className="flex-[2] py-4 bg-apple-blue text-white rounded-apple font-medium flex items-center justify-center gap-2 shadow-lg shadow-apple-blue/20 hover:bg-opacity-90 transition-all disabled:opacity-50"
-              >
-                {isLoading ? <RefreshCw className="animate-spin" size={20} /> : <Save size={20} />}
-                {editingEntry ? 'Update Entry' : 'Save Entry'}
-              </button>
-            </div>
-          </div>
+        <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-y-auto">
+          <EntryModalBody
+            state={state}
+            isEditing={isEditing}
+            onFieldChange={setField}
+            onGeneratePassword={generatePassword}
+          />
+          <EntryModalFooter
+            state={state}
+            isEditing={isEditing}
+            isLoading={isLoading}
+            error={error}
+            onFieldChange={setField}
+            onCancel={onClose}
+          />
         </form>
       </motion.div>
     </div>
   );
-};
+}

@@ -4,6 +4,8 @@
 
 Built with React, Vite, and Electron (optional Windows `.exe` build).
 
+**Repository:** [github.com/yafet-dev/localvault-desktop](https://github.com/yafet-dev/localvault-desktop)
+
 ## Prerequisites
 
 - **Node.js** (LTS recommended): [https://nodejs.org](https://nodejs.org) — install the Windows installer and confirm in a terminal:
@@ -21,9 +23,18 @@ Built with React, Vite, and Electron (optional Windows `.exe` build).
 
 **Option A — Git clone**
 
+SSH:
+
 ```bash
-git clone https://github.com/YOUR_USERNAME/local-vault.git
-cd local-vault
+git clone git@github.com:yafet-dev/localvault-desktop.git
+cd localvault-desktop
+```
+
+HTTPS:
+
+```bash
+git clone https://github.com/yafet-dev/localvault-desktop.git
+cd localvault-desktop
 ```
 
 **Option B — ZIP**
