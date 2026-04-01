@@ -11,7 +11,11 @@ interface VaultContextType {
   setup: (password: string) => Promise<void>;
   addEntry: (entry: Omit<PasswordEntry, 'id' | 'createdAt' | 'updatedAt' | 'encryptedPassword'>, password: string) => Promise<void>;
   updateEntry: (id: string, updates: Partial<Omit<PasswordEntry, 'id' | 'createdAt' | 'updatedAt' | 'encryptedPassword'>>, password: string) => Promise<void>;
+  /** Toggles favorite flag without re-encrypting or asking for the master password. */
+  toggleEntryFavorite: (id: string) => void;
   deleteEntry: (id: string) => void;
+  verifyMasterPassword: (password: string) => Promise<boolean>;
+  decryptEntryWithSession: (encrypted: string) => Promise<string>;
   getDecryptedPassword: (encrypted: string, password: string) => Promise<string>;
 }
 
@@ -48,17 +52,19 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const unlock = useCallback(async (password: string) => {
-    const hash = await hashPassword(password);
+    const trimmed = password.trim();
+    const hash = await hashPassword(trimmed);
     if (hash === state.masterPasswordHash) {
       setState(prev => ({ ...prev, isLocked: false, lastActivity: Date.now() }));
-      setCurrentPassword(password);
+      setCurrentPassword(trimmed);
       return true;
     }
     return false;
   }, [state.masterPasswordHash]);
 
   const setup = useCallback(async (password: string) => {
-    const hash = await hashPassword(password);
+    const trimmed = password.trim();
+    const hash = await hashPassword(trimmed);
 
     const newState = {
       ...state,
@@ -68,12 +74,34 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       lastActivity: Date.now(),
     };
     setState(newState);
-    setCurrentPassword(password);
+    setCurrentPassword(trimmed);
     saveToStorage(newState);
   }, [state, saveToStorage]);
 
+  const verifyMasterPassword = useCallback(
+    async (password: string) => {
+      if (!state.masterPasswordHash) return false;
+      const hash = await hashPassword(password.trim());
+      return hash === state.masterPasswordHash;
+    },
+    [state.masterPasswordHash],
+  );
+
+  const decryptEntryWithSession = useCallback(
+    async (encrypted: string) => {
+      if (state.isLocked || currentPassword === null) {
+        const err = new Error('NO_SESSION');
+        err.name = 'VaultSessionError';
+        throw err;
+      }
+      return decrypt(encrypted, currentPassword);
+    },
+    [state.isLocked, currentPassword],
+  );
+
   const addEntry = useCallback(async (entryData: any, password: string) => {
-    const encryptedPassword = await encrypt(entryData.password, password);
+    const master = password.trim();
+    const encryptedPassword = await encrypt(entryData.password, master);
     const newEntry: PasswordEntry = {
       ...entryData,
       id: crypto.randomUUID(),
@@ -92,9 +120,10 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [state, saveToStorage]);
 
   const updateEntry = useCallback(async (id: string, updates: any, password: string) => {
+    const master = password.trim();
     let encryptedPassword = undefined;
     if (updates.password) {
-      encryptedPassword = await encrypt(updates.password, password);
+      encryptedPassword = await encrypt(updates.password, master);
     }
 
     const newState = {
@@ -117,6 +146,22 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     saveToStorage(newState);
   }, [state, saveToStorage]);
 
+  const toggleEntryFavorite = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const newState: VaultState = {
+          ...prev,
+          entries: prev.entries.map((e) =>
+            e.id === id ? { ...e, isFavorite: !e.isFavorite, updatedAt: Date.now() } : e,
+          ),
+        };
+        saveToStorage(newState);
+        return newState;
+      });
+    },
+    [saveToStorage],
+  );
+
   const deleteEntry = useCallback((id: string) => {
     const newState = {
       ...state,
@@ -127,7 +172,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [state, saveToStorage]);
 
   const getDecryptedPassword = useCallback(async (encrypted: string, password: string) => {
-    return await decrypt(encrypted, password);
+    return await decrypt(encrypted, password.trim());
   }, []);
 
   // Auto-lock logic
@@ -163,8 +208,11 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         unlock,
         lock,
         setup,
+        verifyMasterPassword,
+        decryptEntryWithSession,
         addEntry,
         updateEntry,
+        toggleEntryFavorite,
         deleteEntry,
         getDecryptedPassword,
       }}
