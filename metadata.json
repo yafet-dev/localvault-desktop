@@ -1,0 +1,5 @@
+{
+  "name": "Vault - Local Password Manager",
+  "description": "A secure, minimal, and elegant local-only password manager inspired by Apple design.",
+  "requestFramePermissions": []
+}
